@@ -10,6 +10,25 @@ zoomable 3-D volume that the user can view and save, without loading the file in
 the acquisition software, so sides are not fused again. Longer-term: analysis on the stitched volume (the user has not yet said
 which analysis they want).
 
+## Where we left off (keep this section current; update it at the end of each working session)
+Last updated 2026-12-02.
+- **Fixed 12-02, Export TIFF tab:** it could export the previous brain under a new name after a work folder switch. The source
+  list now follows the work folder and the file name comes from that folder's `info.json`. Checked by the self-tests (16/16, GPU)
+  and an offscreen widget run on synthetic data; not yet tried in the live GUI.
+- **Open, mislabeled files:** `HFK004\HFK004_full_pp_L1_*.tif` (11-25) were made from `HFK001_work\fused\full_pp.zarr` (see
+  `source` in the export JSON), so they are **HFK001 data**. HFK004 still needs a full-resolution fuse and a new export.
+- **Brain upside down in the viewer** (mounting): the user chose napari's display flip, no code change. Right-click the 2D/3D button
+  (bottom of the left panel) -> Orientation: vertical **up**, horizontal **left** (a 180 degree turn, no mirroring). Display only:
+  saved volumes and exports keep the original orientation. Read from napari's code; not confirmed in the GUI.
+- **Datasets in `D:\Ephys\WT\lightsheet\`** (file listing on 12-02):
+  - `HFK001`: the `.czi`. `HFK001_work` was no longer in this folder.
+  - `HFK003`: the `.czi` (11-20); no pipeline output seen there.
+  - `HFK004`: `.czi` and work files in the same folder. 18 tiles, 15 % overlap, 1117 planes per tile. Run on 11-25 with plane-gain,
+    flat-field and destripe; 27 of 27 registration links used; `preview` and `preview_pp` present, no full-resolution volume or
+    `tiles_pp` present.
+- **Not investigated:** a user screenshot showed a sharp vertical edge and smeared streaks in a stitched view (dataset not
+  identified).
+
 ## User and data context (as stated by the user)
 - Development workstation: Windows 11, Ryzen 9 9950X3D (16 cores), 125 GB RAM, RTX 5070 Ti 16 GB (CuPy `cuda13x`), NVMe SSD.
   The network inspects SSL, so `pip` needs `truststore` and command-line `git` needs `http.sslBackend=schannel`.
@@ -36,6 +55,7 @@ build history below. Implemented in `lsp/`:
   yielding progress), `gpu.py` (optional CuPy), `cli.py` (headless), `gui.py` + `widgets.py` (napari app, tabs: Pipeline, Preprocess,
   Analyze, Export TIFF).
 - `tests/test_core.py` runs on synthetic data: `python tests/test_core.py`.
+- `.claude/agents/lightsheet.md` defines a `lightsheet` agent for Claude Code that reads this file first and updates it when done.
 - `evaluation/` holds the scripts behind the guide's numbers and figures (set `LSP_WORK` to a work folder).
 - `docs/Acquisition_Guide.md` covers acquiring the data on a ZEISS Lightsheet 7 (ZEN 3.1 black, `rg5x` preset); see below.
 - Entry points: `run_gui.bat` / `run_gui.py` (GUI), `python -m lsp.cli {inspect|convert|register|preview|full|all} --czi FILE --work DIR`.

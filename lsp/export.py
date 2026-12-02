@@ -10,7 +10,7 @@ import json
 import time
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import numpy as np
 import tifffile
@@ -34,6 +34,17 @@ class ExportOptions:
     channel_names: list[str] = field(default_factory=list)
     tv_weight: float | None = None                      # display-copy TV denoise strength in noise-sigma units (None = off)
     use_gpu: bool = True
+
+
+def dataset_name(zpath) -> str:
+    """Name of the dataset that made a fused volume (<work>/fused/<name>.zarr): the .czi name recorded in the work
+    folder's info.json, else the work folder's name. Used for export file names, so they follow the data."""
+    work = Path(zpath).parent.parent
+    try:
+        czi = json.loads((work / "info.json").read_text())["czi"]
+        return PureWindowsPath(czi).stem          # accepts both / and \ separators
+    except (OSError, ValueError, KeyError, TypeError):
+        return work.name.removesuffix("_work") or "volume"
 
 
 def level_table(zpath):

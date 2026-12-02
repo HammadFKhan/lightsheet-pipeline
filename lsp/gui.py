@@ -602,7 +602,10 @@ class ExportWidget(QWidget):
         self.cs = {k: QSpinBox() for k in ("z0", "z1", "y0", "y1", "x0", "x1")}
         for s in self.cs.values():
             s.setRange(0, 1_000_000)
-        self.out = QLineEdit(); self.stem = QLineEdit("HFK001")
+        self.out = QLineEdit(); self.stem = QLineEdit()
+        self.stem.setPlaceholderText("Filled from the dataset of the source volume")
+        self._listed = []           # volumes currently in the source list
+        self._stem_for = None       # fused folder the file name stem was filled from
         self.est = QLabel("Estimate: click 'Estimate size'"); self.est.setWordWrap(True)
         self.info = QLabel(""); self.info.setWordWrap(True); self.info.setStyleSheet("color:#9ab")
 
@@ -631,20 +634,55 @@ class ExportWidget(QWidget):
         for wdg in (box, self.info, est_b, self.est, go_b):
             lay.addWidget(wdg)
         lay.addStretch()
+        pipe.work.textChanged.connect(lambda _=None: self.sync())   # typing or Browse: never list another folder
         self.refresh()
 
     # ---- source / level handling ------------------------------------------
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.sync()                 # picks up volumes fused since the tab was last open
+
+    def _available(self):
+        """Finished volumes in the work folder shown on the Pipeline tab. Creates nothing on disk."""
+        work = self.pipe.work.text().strip()
+        if not work:
+            return []
+        found = []
+        for n in ("full", "full_pp", "preview", "preview_pp"):
+            path = Path(work) / "fused" / f"{n}.zarr"
+            try:
+                found.append((n, str(path), (path / ".zattrs").stat().st_mtime))
+            except OSError:
+                pass
+        return found
+
+    def sync(self):
+        """Refresh only if the volumes changed, so settings survive switching tabs. True if refreshed."""
+        if self._available() == self._listed:
+            return False
+        self.refresh()
+        return True
+
     def refresh(self):
+        previous = self._path()
+        self._listed = self._available()
         self.src.blockSignals(True); self.src.clear()
-        try:
-            fd = self.pipe.project().fused_dir
-            for n in ("full", "full_pp", "preview", "preview_pp"):
-                if (fd / f"{n}.zarr" / ".zattrs").exists():
-                    self.src.addItem(n, str(fd / f"{n}.zarr"))
-        except Exception:
-            pass
+        for n, path, _ in self._listed:
+            self.src.addItem(n, path)
+        if previous and self.src.findData(previous) >= 0:
+            self.src.setCurrentIndex(self.src.findData(previous))
         self.src.blockSignals(False)
+        self.est.setText("Estimate: click 'Estimate size'")
         self._fill_levels()
+        self._fill_stem()
+
+    def _fill_stem(self):
+        """Name files after the dataset that made the source volume. A typed name is kept only for that dataset."""
+        p = self._path()
+        folder = str(Path(p).parent) if p else None
+        if folder != self._stem_for:
+            self._stem_for = folder
+            self.stem.setText(self.ex.dataset_name(p) if p else "")
 
     def _path(self):
         return self.src.currentData()
@@ -679,6 +717,10 @@ class ExportWidget(QWidget):
 
     # ---- options -----------------------------------------------------------
     def _opts(self):
+        proj = self.pipe.project()      # fills in a default work folder if the field is empty
+        if self.sync():
+            raise RuntimeError("The source volumes changed and the list was updated. Check the source and file name, "
+                               "then click again.")
         p = self._path()
         if not p:
             raise RuntimeError("No fused volume found - run Fuse first (or press Refresh).")
@@ -695,10 +737,10 @@ class ExportWidget(QWidget):
                 if lyr is not None:
                     limits[c] = tuple(float(v) for v in lyr.contrast_limits)
         crop = tuple(self.cs[k].value() for k in ("z0", "z1", "y0", "y1", "x0", "x1")) if self.crop.isChecked() else None
-        out = self.out.text() or str(self.pipe.project().work_dir / "exports")
+        out = self.out.text() or str(proj.work_dir / "exports")
         return self.ex.ExportOptions(
             zarr_path=p, out_dir=out,
-            stem=f"{self.stem.text() or 'volume'}_{Path(p).stem}_L{lvl}{'_TV' if self.tv.currentData() else ''}",
+            stem=f"{self.stem.text().strip() or self.ex.dataset_name(p)}_{Path(p).stem}_L{lvl}{'_TV' if self.tv.currentData() else ''}",
             level=lvl, channels=chans, bit8=bit8, limits=limits,
             compression=self.ex.COMPRESSIONS[self.comp.currentText()], crop=crop, channel_names=self.names,
             tv_weight=self.tv.currentData(), use_gpu=self.has_gpu)

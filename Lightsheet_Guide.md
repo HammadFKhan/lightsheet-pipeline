@@ -75,7 +75,7 @@ during install), and disk space of about **1.5 to 2× the size of your `.czi`** 
    ```
 
    This creates a private environment (`.venv`), downloads about 2 GB of packages, and runs a built-in self-test of
-   the pipeline on synthetic data (under a minute). All checks should pass (`14/14` with a GPU, `12/12` without, because the two
+   the pipeline on synthetic data (under a minute). All checks should pass (`16/16` with a GPU, `14/14` without, because the two
    GPU-comparison checks are skipped).
 3. **Optional, NVIDIA GPU:** run `nvidia-smi` and look at *CUDA Version* in the top right. Then use
    `-Gpu cuda13` (CUDA 13.x) or `-Gpu cuda12` (CUDA 12.x):
@@ -361,7 +361,8 @@ contrast of the faintest, smallest ones. That is the honest trade-off, and a mor
 
 | Setting | Effect on size / quality |
 |---|---|
-| **Source volume** | `full_pp` (cleaned) or `full` (raw-based) or `preview` |
+| **Source volume** | `full_pp` (cleaned) or `full` (raw-based) or `preview`, from the current work folder |
+| **File name stem** | Filled with the name of the `.czi` that made the source volume; resets when you change work folder |
 | **Resolution level** | L0 = full resolution; **each level halves xy** (about ¼ the size). Voxel size is shown. |
 | **Channels** | One TIFF per channel |
 | **Bit depth** | 8-bit halves the size. 16-bit keeps the full range. |
@@ -433,7 +434,7 @@ convert/preprocess can recreate them).
 | Region test: "needs converted tiles first" | Run step B (Convert) first for the same Z range. |
 
 **Self-test:** `python tests/test_core.py` (or `.venv\Scripts\python tests\test_core.py`) checks all core algorithms on synthetic data in
-under a minute and should print `14/14 checks passed` (`12/12` without a GPU).
+under a minute and should print `16/16 checks passed` (`14/14` without a GPU).
 
 ---
 

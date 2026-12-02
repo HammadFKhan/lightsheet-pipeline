@@ -1,5 +1,5 @@
 """Self-contained checks (synthetic data, no microscope files needed).  Run:  python tests/test_core.py"""
-import sys, tempfile, threading, shutil
+import json, sys, tempfile, threading, shutil
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -125,11 +125,20 @@ def test_export(tmp):
     check("TV export keeps shape/dtype (16-bit)", a.shape == (40, 128, 128) and a.dtype == np.uint16)
 
 
+def test_export_name(tmp):
+    work = tmp / "Brain2_work"
+    (work / "fused").mkdir(parents=True)
+    vol = work / "fused" / "full.zarr"
+    check("export name falls back to the work folder", ex.dataset_name(vol) == "Brain2")
+    (work / "info.json").write_text(json.dumps({"czi": "D:\\data\\Brain1_20260101.czi"}))
+    check("export name follows the dataset that made the volume", ex.dataset_name(vol) == "Brain1_20260101")
+
+
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="lsp_test_"))
     try:
         print("GPU:", gpu.gpu_info() or "none (CPU only)")
-        test_plane_gains(tmp); test_tv_parity(); test_destripe(); test_deconvolution(); test_export(tmp)
+        test_plane_gains(tmp); test_tv_parity(); test_destripe(); test_deconvolution(); test_export(tmp); test_export_name(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     bad = [n for n, ok in results if not ok]
