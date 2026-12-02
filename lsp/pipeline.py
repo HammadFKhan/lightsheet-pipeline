@@ -141,7 +141,7 @@ def already_done(key: str, proj: Project) -> str:
         reg_ok = bool(reg) and (reg["z0"], reg["z1"], reg["ds"], reg["reg_channel"], reg.get("use_pp", False)) == (
             z0, z1, proj.ds, proj.reg_channel, proj.use_pp)
         if key == "register":
-            return "done" if reg_ok else ""
+            return "done" if reg_ok and "refined_edges" in reg else ""   # pre-refinement results are redone
         if key in ("preview", "full"):
             if not reg_ok:
                 return "needs_register"
@@ -259,13 +259,33 @@ def step_register(proj: Project, cancel, min_q=0.2, max_shift=(40, 40, 40)):
     x0 = min(t["x"] for t in tiles); y0 = min(t["y"] for t in tiles)
     off = np.array([[0, t["y"] - y0, t["x"] - x0] for t in tiles], float)
     off += np.column_stack([D[:, 0], D[:, 1] * ds, D[:, 2] * ds])
+    coarse = np.round(off - off.min(axis=0)).astype(int)
+    # Refinement: re-measure every overlap on the full-resolution tiles, starting from the coarse solution.
+    t0 = tiles[0]
+    tasks = rg.build_refine_pairs(proj, pairs, coarse, (nz, t0["h"], t0["w"]), proj.reg_channel)
+    fine = []
+    for d, total, r, st in run_pool(rg.refine_pair, tasks, min(proj.workers, 12), cancel, unit="links"):
+        if r is None:
+            yield d, total, None, st
+            continue
+        fine.append(r)
+        move = np.round(np.array(r["d"]) - (coarse[r["j"]] - coarse[r["i"]]), 1).tolist()
+        yield d, total, (f"refine {r['i']}-{r['j']}: " + (f"moved {move} px, {r['n']} patches, q={r['q']:.2f}"
+                         if r["ok"] else "not enough matching detail, coarse estimate kept")), st
+    fine.sort(key=lambda r: (r["i"], r["j"]))
+    off, fine = rg.solve_refined(coarse, fine)
     off = np.round(off - off.min(axis=0)).astype(int)
     reg = dict(ds=ds, z0=z0, z1=z1, reg_channel=proj.reg_channel, use_pp=proj.use_pp,
                offsets={str(t["m"]): off[k].tolist() for k, t in enumerate(tiles)},
-               edges=[dict(i=r["i"], j=r["j"], shift=r["shift"], q=r["q"], ok=r["ok"], used=r["used"]) for r in results])
+               coarse_offsets={str(t["m"]): coarse[k].tolist() for k, t in enumerate(tiles)},
+               edges=[dict(i=r["i"], j=r["j"], shift=r["shift"], q=r["q"], ok=r["ok"], used=r["used"]) for r in results],
+               refined_edges=[{k: r[k] for k in ("i", "j", "d", "q", "n", "ok", "used")} for r in fine])
     proj.reg_path.write_text(json.dumps(reg, indent=1))
-    used = sum(r["used"] for r in results)
-    yield 1, 1, f"registration saved: {used}/{len(results)} links used, max correction {np.abs(D * [1, ds, ds]).max():.0f} px", None
+    used, rused = sum(r["used"] for r in results), sum(r["used"] for r in fine)
+    unlinked = sorted(set(range(len(tiles))) - {m for r in fine if r["used"] for m in (r["i"], r["j"])})
+    warn = f"; tiles with no refined link (check their seams): {unlinked}" if unlinked else ""
+    yield 1, 1, (f"registration saved: coarse {used}/{len(results)} links, refined {rused}/{len(fine)}, "
+                 f"refinement moved tiles by up to {np.abs(off - off[0] - (coarse - coarse[0])).max():.0f} px{warn}"), None
 
 
 def step_fuse(proj: Project, cancel, kind="preview"):

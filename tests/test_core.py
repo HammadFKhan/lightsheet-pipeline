@@ -9,7 +9,7 @@ import tifffile
 import zarr
 from numcodecs import Blosc
 
-from lsp import denoise as dn, export as ex, fuse as fu, gpu, preprocess as pp
+from lsp import denoise as dn, export as ex, fuse as fu, gpu, preprocess as pp, register as rg
 
 OK, BAD = "PASS", "FAIL"
 results = []
@@ -83,7 +83,7 @@ def test_destripe():
     img = rng.normal(300, 5, (4, 200, 300)).astype(np.float32)
     stripes = np.zeros(300, np.float32); stripes[rng.choice(300, 25, replace=False)] = rng.normal(0, 25, 25)
     noisy = img + stripes[None, None, :]
-    p = {**pp.DEFAULT_PARAMS, "plane_gain": False, "flatfield": False, "deconv": False, "gpu": False}
+    p = {**pp.DEFAULT_PARAMS, "plane_gain": False, "flatfield": False, "destripe": True, "deconv": False, "gpu": False}
     out = pp.process_block(noisy, p, None, None, False).astype(np.float32)
     col = lambda a: np.abs(a.mean(axis=1) - np.apply_along_axis(lambda r: np.convolve(r, np.ones(15) / 15, "same"), 1, a.mean(axis=1)))[:, 10:-10].mean()
     check("vertical stripes suppressed", col(out) < 0.4 * col(noisy), f"(stripe metric {col(noisy):.2f} -> {col(out):.2f})")
@@ -134,11 +134,34 @@ def test_export_name(tmp):
     check("export name follows the dataset that made the volume", ex.dataset_name(vol) == "Brain1_20260101")
 
 
+def test_registration_refine(tmp):
+    from scipy import ndimage as ndi
+    rng = np.random.default_rng(5)
+    world = ndi.gaussian_filter(rng.random((40, 300, 560)).astype(np.float32), (1, 2, 2))
+    world = (world - world.min()) / np.ptp(world) * 3000 + 200
+    tile_shape = (32, 256, 300)
+    true = np.array([[0, 0, 0], [3, 5, 231]])                       # off_j - off_i = (3, 5, 231)
+    paths = []
+    for k, (z, y, x) in enumerate(true + [2, 10, 0]):
+        a = world[z:z + 32, y:y + 256, x:x + 300] + rng.normal(0, 8, tile_shape)
+        paths.append(str(tmp / f"reg{k}.zarr"))
+        zarr.open(paths[-1], mode="w", shape=tile_shape, dtype="u2", chunks=(16, 128, 128))[:] = a.astype(np.uint16)
+    coarse = np.array([[0, 0, 0], [2, 9, 229]])                     # coarse estimate off by (-1, +4, -2)
+    r = rg.refine_pair(dict(i=0, j=1, rel=coarse[1].tolist(), shape=tile_shape, path_i=paths[0], path_j=paths[1]))
+    err = np.abs(np.array(r["d"]) - true[1]).max()
+    check("refinement recovers the true shift", r["ok"] and err < 0.2, f"(error {err:.2f} voxel, {r['n']} patches)")
+    off, _ = rg.solve_refined(coarse, [r])
+    got = np.round(off[1] - off[0]).astype(int)
+    check("refined offsets applied to the tiles", (got == true[1]).all(), f"(got {got.tolist()})")
+    bad = rg.refine_pair(dict(i=0, j=1, rel=[2, 60, 229], shape=tile_shape, path_i=paths[0], path_j=paths[1]))
+    check("refinement refuses a hopeless coarse estimate", not bad["ok"])
+
+
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="lsp_test_"))
     try:
         print("GPU:", gpu.gpu_info() or "none (CPU only)")
-        test_plane_gains(tmp); test_tv_parity(); test_destripe(); test_deconvolution(); test_export(tmp); test_export_name(tmp)
+        test_plane_gains(tmp); test_tv_parity(); test_destripe(); test_deconvolution(); test_export(tmp); test_export_name(tmp); test_registration_refine(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     bad = [n for n, ok in results if not ok]

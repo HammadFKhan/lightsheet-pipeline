@@ -14,8 +14,8 @@ Need to acquire the data first? See **[docs/Acquisition_Guide.md](docs/Acquisiti
 |---|---|---|
 | A. Inspect | Read tile layout, voxel size, channels | seconds, reads only the file's table of contents |
 | B. Convert | Stream tiles into chunked Zarr | resumable, progress bar with ETA |
-| Preprocess | Plane-brightness (z) correction, flat-field, destripe, optional deconvolution | writes a copy; raw tiles untouched; GPU optional |
-| C. Register | 3-D phase correlation of every tile overlap + global solve | outlier-robust; quality score per link |
+| Preprocess | Plane-brightness (z) correction, flat-field, optional destripe and deconvolution | writes a copy; raw tiles untouched; GPU optional |
+| C. Register | 3-D phase correlation of every tile overlap + global solve, refined on full-resolution patches | outlier-robust; quality score per link |
 | D/E. Fuse | Blend tiles into a multiscale volume (preview, then full resolution) | built block by block, never in RAM |
 | View | Horizontal / coronal / sagittal, Z-play, histogram with draggable contrast | |
 | Analyze | ROI extraction, TIFF, generic threshold segmentation | starting point only |

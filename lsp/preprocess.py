@@ -19,7 +19,7 @@ from . import psf as psfmod
 
 DEFAULT_PARAMS = dict(
     plane_gain=True, pg_offset=None, pg_window=61, pg_pct=50,     # pg_offset None = estimate camera floor per tile
-    flatfield=True, destripe=True, deconv=False, gpu=True,
+    flatfield=True, destripe=False, deconv=False, gpu=True,   # destripe carves dark bands beside bright DiI tracks
     ff_smooth=40.0, ff_offset=0.0,
     stripe_dir="y", stripe_sigma=1.5, stripe_keep=12.0, stripe_strength=1.0,
     rl_iters=10, psf_lat_um=None, psf_ax_um=None,

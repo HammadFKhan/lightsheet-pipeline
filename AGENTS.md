@@ -15,6 +15,14 @@ Last updated 2026-12-02.
 - **Fixed 12-02, Export TIFF tab:** it could export the previous brain under a new name after a work folder switch. The source
   list now follows the work folder and the file name comes from that folder's `info.json`. Checked by the self-tests (16/16, GPU)
   and an offscreen widget run on synthetic data; not yet tried in the live GUI.
+- **Compared with Stitchy v1.15.1 on HFK004** (12-02; report in `D:\Ephys\WT\lightsheet\HFK004\pipeline_vs_stitchy\`). The lab
+  uses Stitchy for electrode localization. Two fixes made: destripe off by default (it carved dark bands beside DiI tracks), and a
+  full-resolution refinement step in Register. Raw-tile result (`HFK004\refined_raw_work`, full volume): held-out seam error
+  median 2.1 um vs Stitchy 4.7 um; tile interiors pixel-identical to Stitchy; Stitchy doubles structures at corner tile 0.
+  Self-tests 19/19 (GPU). Not done: GUI check of the new code, refinement on HFK001, a second brain, per-plane TIFF export
+  (not needed by the GUI itself; depends on the registration route).
+- **Electrode localization** will use `ibl-ephys-alignment-gui` (AIND fork, local clone next to this repo). A new agent will set
+  it up: start from `docs/ephys_alignment_handoff.md`. The GUI needs a registered `datapackage.json`, not just a stitched volume.
 - **Open, mislabeled files:** `HFK004\HFK004_full_pp_L1_*.tif` (11-25) were made from `HFK001_work\fused\full_pp.zarr` (see
   `source` in the export JSON), so they are **HFK001 data**. HFK004 still needs a full-resolution fuse and a new export.
 - **Brain upside down in the viewer** (mounting): the user chose napari's display flip, no code change. Right-click the 2D/3D button
@@ -85,7 +93,7 @@ build history below. Implemented in `lsp/`:
 | Storage | Zarr v2, blosc-zstd; tiles in 32x256x256 chunks plus a 4x xy-downsampled `_low` copy | Block access without loading volumes; cheap registration input |
 | Resumability | Convert writes a done-marker holding the z range and downsample; fused outputs write `.zattrs` last | A subset or interrupted run is never mistaken for a finished one |
 | Parallelism | `ProcessPoolExecutor`; steps are generators; workers report planes through progress files | Live ETA and cancel that terminates workers at once |
-| Registration | Own translation-only solver: DoG + Tukey taper, 3-D phase correlation, Pearson *q*, weighted least squares | The first plan proposed `multiview-stitcher`; the built code does not use it |
+| Registration | Own translation-only solver: coarse 3-D phase correlation, then full-resolution patch refinement, weighted least squares | The first plan proposed `multiview-stitcher`; the built code does not use it |
 | Outlier links | Drop the single worst-fitting link, re-solve, repeat until consistent (the `solve_global` docstring still says "one round") | One bad link must not drag its neighbours |
 | Fusion | Linear feathering, block by block, then a mean-pooled pyramid (OME-NGFF 0.4) | Bounded memory |
 | Preprocess order | plane-gain -> flat-field -> destripe -> deconvolution | Fix brightness before the spatial filters |

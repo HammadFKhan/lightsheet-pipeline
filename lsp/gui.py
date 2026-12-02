@@ -382,7 +382,9 @@ class PreprocessWidget(QWidget):
         self.ff = QCheckBox("1. Flat-field / shading correction"); self.ff.setChecked(True)
         self.ff_smooth = spin(d["ff_smooth"], 1, 500, 0)
         self.ff_off = spin(d["ff_offset"], 0, 5000, 0)
-        self.ds = QCheckBox("2. Destripe"); self.ds.setChecked(True)
+        self.ds = QCheckBox("2. Destripe (not for probe tracks)"); self.ds.setChecked(d["destripe"])
+        self.ds.setToolTip("WARNING: cuts dark bands above and below bright, compact signal such as DiI probe tracks "
+                           "(down to ~40% of the raw signal in the worst spots). Leave off for electrode localization.")
         self.ds_dir = QComboBox(); self.ds_dir.addItems(["y  (vertical streaks)", "x  (horizontal streaks)"])
         self.ds_sigma = spin(d["stripe_sigma"], 0.3, 20, 1)
         self.ds_keep = spin(d["stripe_keep"], 1, 200, 0)

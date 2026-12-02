@@ -75,7 +75,7 @@ during install), and disk space of about **1.5 to 2× the size of your `.czi`** 
    ```
 
    This creates a private environment (`.venv`), downloads about 2 GB of packages, and runs a built-in self-test of
-   the pipeline on synthetic data (under a minute). All checks should pass (`16/16` with a GPU, `14/14` without, because the two
+   the pipeline on synthetic data (under a minute). All checks should pass (`19/19` with a GPU, `17/17` without, because the two
    GPU-comparison checks are skipped).
 3. **Optional, NVIDIA GPU:** run `nvidia-smi` and look at *CUDA Version* in the top right. Then use
    `-Gpu cuda13` (CUDA 13.x) or `-Gpu cuda12` (CUDA 12.x):
@@ -108,8 +108,8 @@ The program remembers your last CZI and work folder in `~/.lightsheet_pipeline.i
 | 4 | | Click **B. Convert** → watch the progress bar and ETA. |
 | 5 | | Click **C. Register tiles**. |
 | 6 | | Click **D. Fuse preview** → the stitched whole sample opens. **Check it for seams and misalignment.** |
-| 7 | **Preprocess** tab | Click **Try on region** to preview the cleaning, then **F. Run preprocessing**. |
-| 8 | **Pipeline** tab | Re-run **C. Register** and **D. Fuse preview** (now on the cleaned tiles), then **E. Fuse full resolution**. |
+| 7 | **Preprocess** tab (optional) | Click **Try on region** to preview the cleaning, then **F. Run preprocessing**. For electrode tracks, see the warning in section 5.2. |
+| 8 | **Pipeline** tab | If you preprocessed, re-run **C. Register** and **D. Fuse preview**. Then **E. Fuse full resolution**. |
 | 9 | bottom bar | Use **View** (horizontal / coronal / sagittal) and the Z-slider to explore. |
 | 10 | **Export TIFF** tab | Pick a level, 8-bit, **Estimate size**, then **Export TIFF**. |
 
@@ -164,6 +164,8 @@ the true shifts between neighbouring tiles:
 2. Give each pair a **quality score q** (1 = identical, 0 = unrelated).
 3. Combine all pairs into one consistent set of tile positions (least squares). Pairs that disagree with the rest
    are dropped one at a time, so a single bad pair cannot drag the mosaic.
+4. **Refine at full resolution:** many small patches of every overlap are located again on the full-size tiles, and the
+   positions are corrected (on one 18-tile brain this moved tiles by up to 13 px and halved the typical seam error).
 
 ![Tile layout: 21 tiles in a 3 × 7 grid (alternating colours), drawn at their registered positions on the stitched plane.](docs/images/fig_tile_layout.jpg)
 
@@ -173,13 +175,17 @@ the true shifts between neighbouring tiles:
 (example lines from a trial run)
 pair 16-17: shift [2.2, 0.5, -6.0] q=0.97 ok
 pair 18-19: shift [2.0, -5.8, 2.0] q=-0.11 REJECTED
-registration saved: 31/32 links used, max correction 153 px
+refine 3-6: moved [-0.1, -1.9, -0.5] px, 47 patches, q=0.70
+registration saved: coarse 27/27 links, refined 27/27, refinement moved tiles by up to 13 px
 ```
 
 * `shift` = (z, y, x) correction in downsampled pixels (multiply the y and x by 4 for full-resolution pixels).
 * `q` above ~0.85 is a confident link. Low-q links often sit where the overlap contains only empty background.
 * A few rejected links out of ~30 is normal. If *most* are rejected, check the registration channel and the sample.
-* Takes about a minute.
+* `refine` lines show how far the full-resolution pass moved each pair (full-resolution pixels). "Not enough matching
+  detail" means that overlap is mostly empty; the coarse estimate is kept.
+* If the last line lists *tiles with no refined link*, check those seams by eye.
+* Takes a few minutes.
 
 The picture below shows why this matters. It overlays the same overlap strip of two neighbouring tiles
 (tile 16 in red, tile 19 in green). With the **stage positions only**, the tiles are offset (red and green
@@ -210,7 +216,7 @@ Cleaning runs per tile, on a copy. The stages, in order:
 |---|---|---|
 | **0. Plane brightness (z) correction** | Dark bands across single z-planes (illumination dropouts) | No loss of resolution. On by default. |
 | **1. Flat-field / shading** | Uneven illumination across the tile | Estimated from the data itself. |
-| **2. Destripe** | Vertical (or horizontal) streaks from light-sheet shadows | Choose streak direction `y` or `x`. |
+| **2. Destripe** | Vertical (or horizontal) streaks from light-sheet shadows | **Off by default**: it damages bright probe tracks (section 5.2). |
 | **3. Deconvolution** | Optical blur | **Off by default** (see the note below). GPU-accelerated. |
 
 **Always try before you commit.** In *Region test* pick a tile, a start plane and a box, tick *"Also preview display
@@ -290,8 +296,13 @@ the correction (blue) they are gone, while the real, slow brightness trend is ke
 
 ### 5.2 Streaks and shading (destripe + flat-field)
 
+> [!WARNING]
+> **Do not use destripe for electrode localization.** Next to bright, compact signal (DiI probe tracks) it carves dark
+> bands above and below: on one brain the signal there fell to 84 % of raw typically and 38 % in the worst 1 %, and the
+> track itself lost about 8 %. It is off by default. For track work, stitch the **unprocessed** tiles.
+
 Light-sheet images often carry thin streaks along the sheet direction. Destriping removes them in the Fourier domain and
-leaves the rest of the image alone (a synthetic test shows stripe energy dropping from 2.5 to 0.4). Flat-field removes slow
+lowers stripe energy (from 2.5 to 0.4 in a synthetic test). Flat-field removes slow
 brightness differences across the tile.
 
 ![Tile 10 horizontal plane. Left: raw. Middle: preprocessed. Right: plus display denoise.](docs/images/fig_processing_horizontal.jpg)
@@ -434,7 +445,7 @@ convert/preprocess can recreate them).
 | Region test: "needs converted tiles first" | Run step B (Convert) first for the same Z range. |
 
 **Self-test:** `python tests/test_core.py` (or `.venv\Scripts\python tests\test_core.py`) checks all core algorithms on synthetic data in
-under a minute and should print `16/16 checks passed` (`14/14` without a GPU).
+under a minute and should print `19/19 checks passed` (`17/17` without a GPU).
 
 ---
 
@@ -459,7 +470,9 @@ it was made for. 16-bit throughout.
 **Register.** Per overlap: crop both tiles, band-pass (difference of Gaussians) and taper them, then 3-D phase correlation
 (sub-pixel). The correlation is validated by the Pearson *r* after alignment (*q*). Offsets come from a weighted least-squares
 solve over all pairs; the worst-fitting pair is removed repeatedly until all remaining pairs agree. Translation-only, which is
-sufficient for tiles from one stage. Offsets are rounded to whole voxels for fusion.
+sufficient for tiles from one stage. **Refinement:** starting from that solution, patches (up to 128 px) of each overlap are
+located in the neighbouring full-resolution tile by normalised cross-correlation (search ±16 px, ±4 planes), the median of the
+agreeing patches gives the pair shift, and the global solve is repeated. Offsets are rounded to whole voxels for fusion.
 
 **Fuse.** The output canvas is built block by block; each block reads only the tiles that overlap it and blends them with a linear
 feathering weight across the overlap (weights normalised). Chunks are written in parallel, then a mean-pooled pyramid is added.
