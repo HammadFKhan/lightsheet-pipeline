@@ -40,6 +40,20 @@ def _browse_row(edit: QLineEdit, folder=False, filt="CZI (*.czi)"):
     return w
 
 
+class _Pow2Spin(QSpinBox):
+    """Spin box whose +/- arrows (and arrow keys, wheel) double or halve the value: 1, 2, 4, 8, ... 64."""
+
+    def __init__(self):
+        super().__init__()
+        self.setRange(1, 64)
+
+    def stepBy(self, steps):
+        v = self.value()
+        for _ in range(abs(steps)):
+            v = min(self.maximum(), v * 2) if steps > 0 else max(self.minimum(), v // 2)
+        self.setValue(v)
+
+
 class PipelineWidget(QWidget):
     def __init__(self, viewer):
         super().__init__()
@@ -55,6 +69,15 @@ class PipelineWidget(QWidget):
         self.work.setPlaceholderText("Work folder for this sample (created if missing; needs ~2-3x the CZI size free)")
         self.workers = QSpinBox(); self.workers.setRange(1, 64)
         self.workers.setValue(int(self._qs.value("workers", max(2, min(16, (os.cpu_count() or 8) // 2)))))
+        # full-resolution fusion workers: slider over powers of two (1, 2, 4, ... 32); each worker holds ~4-5 GB
+        self.fuse_w = _Pow2Spin()
+        self.fuse_w.setValue(int(self._qs.value("fuse_workers", 8)))
+        self.fuse_lbl = QLabel()
+        self.fuse_w.valueChanged.connect(self._fuse_changed)
+        self.fuse_w.setToolTip("Workers used by 'E. Fuse full resolution'. Each needs roughly 4-5 GB of RAM.\n"
+                               "+/- doubles or halves the count. If the run fails with a memory error, lower this "
+                               "and run E again.")
+        self._fuse_changed()
         self.zs = QSpinBox(); self.zs.setRange(0, 100000); self.zs.setValue(0)
         self.ze = QSpinBox(); self.ze.setRange(0, 100000); self.ze.setValue(0)
         self.ze.setSpecialValueText("all")
@@ -65,6 +88,7 @@ class PipelineWidget(QWidget):
         form.addRow("CZI file", _browse_row(self.czi))
         form.addRow("Work folder", _browse_row(self.work, folder=True))
         form.addRow("CPU workers", self.workers)
+        form.addRow("Full-res fusion workers", self._pair(self.fuse_w, self.fuse_lbl))
         form.addRow("Z start / stop", self._pair(self.zs, self.ze))
         form.addRow("Registration channel", self.regch)
         form.addRow("Registration downsample (xy)", self.ds)
@@ -103,6 +127,10 @@ class PipelineWidget(QWidget):
         self.work.editingFinished.connect(self.refresh_status)
         self.refresh_status()
 
+    def _fuse_changed(self, *_):
+        n = self.fuse_w.value()
+        self.fuse_lbl.setText(f"~{n * 4}-{n * 5} GB RAM")
+
     def refresh_status(self):
         try:
             self.pstatus.setText("Work folder: " + pl.project_status(self.project()))
@@ -127,10 +155,10 @@ class PipelineWidget(QWidget):
         if not self.work.text().strip():             # default: <czi folder>_work next to the CZI's folder
             self.work.setText(str(Path(czi).parent.with_name(Path(czi).parent.name + "_work")))
         self._qs.setValue("czi", czi); self._qs.setValue("work", self.work.text().strip())
-        self._qs.setValue("workers", self.workers.value())
+        self._qs.setValue("workers", self.workers.value()); self._qs.setValue("fuse_workers", self.fuse_w.value())
         pre = getattr(self, "pre", None)
         return Project(czi=czi, work=self.work.text().strip(), ds=self.ds.value(), workers=self.workers.value(),
-                       z_start=self.zs.value(), z_stop=(self.ze.value() or None), reg_channel=self.regch.value(),
+                       fuse_workers=self.fuse_w.value(), z_start=self.zs.value(), z_stop=(self.ze.value() or None), reg_channel=self.regch.value(),
                        use_pp=bool(pre and pre.use_pp.isChecked()), pp=(pre.params() if pre else None))
 
     def say(self, msg):

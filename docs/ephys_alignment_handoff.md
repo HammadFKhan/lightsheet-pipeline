@@ -46,6 +46,12 @@ It does **not** open a stitched TIFF or Zarr directly. It opens a mouse folder w
   (`catgt`, `ks25`, `ks25_raw`, `qc_ks25`; Kilosort 2.5 output). `spike_glx\HFK004\notes.txt` exists (not read).
   Only folder names were listed; contents were not checked.
 
+## Added later on 12-02
+- HFK005 is also processed (`D:\Ephys\PVrChR\lightsheet\HFK005\fused\full.zarr`, same layout). Its Stitchy output is mis-stitched
+  between tile columns (about 148 and 484 um): do not pick tracks on it.
+- `HFK004\brainregister\` and `HFK004\brainregister_v2\` appeared from other work; they were not examined here. Check them before
+  planning atlas registration from scratch.
+
 ## Gaps to close
 1. Atlas registration of the sample to a template and CCF (ANTs SyN), including which template suits this tissue clearing.
 2. Orientation: establish the anatomical direction of each array axis and left/right, using a known landmark (insertion side).

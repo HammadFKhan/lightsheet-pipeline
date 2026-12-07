@@ -226,7 +226,7 @@ def step_preprocess(proj: Project, cancel):
     tasks = [dict(m=t["m"], c=c, ds=proj.ds, z0=z0, z1=z1, params={**p, "pg_offset": floors.get(c, p.get("pg_offset"))},
                   raw_dir=str(proj.raw_dir), pp_dir=str(proj.pp_dir), ff_path=ffs.get(c),
                   kernel=None if kernel is None else kernel.tolist(), units=z1 - z0) for t in info["tiles"] for c in chans]
-    workers = min(proj.workers, 4) if use_gpu else proj.workers
+    workers = proj.workers
     yield 0, 1, (f"preprocessing {len(tasks)} tile-channels on {'GPU' if use_gpu else 'CPU'} "
                  f"({workers} workers): plane_gain={p['plane_gain']} flatfield={p['flatfield']} "
                  f"destripe={p['destripe']} deconv={p['deconv']}"), None
@@ -237,7 +237,8 @@ def step_preprocess(proj: Project, cancel):
     yield 1, 1, "Preprocessing complete. Register and fuse will now use the preprocessed tiles.", None
 
 
-def step_register(proj: Project, cancel, min_q=0.2, max_shift=(40, 40, 40)):
+def step_register(proj: Project, cancel, min_q=0.2, max_shift=(40, 64, 64)):
+    """max_shift is the largest accepted stage error per axis (z planes, then low-res y, x pixels)."""
     info = proj.info()
     ds = proj.ds
     z0, z1 = proj.z_range()
@@ -248,7 +249,7 @@ def step_register(proj: Project, cancel, min_q=0.2, max_shift=(40, 40, 40)):
     for p in pairs:
         p.update(max_shift=max_shift, min_q=min_q)
     results = []
-    for d, total, r, st in run_pool(rg.pair_shift, pairs, min(proj.workers, 6), cancel, unit="links"):
+    for d, total, r, st in run_pool(rg.pair_shift, pairs, proj.workers, cancel, unit="links"):
         if r is None:
             yield d, total, None, st
             continue
@@ -264,7 +265,7 @@ def step_register(proj: Project, cancel, min_q=0.2, max_shift=(40, 40, 40)):
     t0 = tiles[0]
     tasks = rg.build_refine_pairs(proj, pairs, coarse, (nz, t0["h"], t0["w"]), proj.reg_channel)
     fine = []
-    for d, total, r, st in run_pool(rg.refine_pair, tasks, min(proj.workers, 12), cancel, unit="links"):
+    for d, total, r, st in run_pool(rg.refine_pair, tasks, proj.workers, cancel, unit="links"):
         if r is None:
             yield d, total, None, st
             continue
@@ -282,8 +283,14 @@ def step_register(proj: Project, cancel, min_q=0.2, max_shift=(40, 40, 40)):
                refined_edges=[{k: r[k] for k in ("i", "j", "d", "q", "n", "ok", "used")} for r in fine])
     proj.reg_path.write_text(json.dumps(reg, indent=1))
     used, rused = sum(r["used"] for r in results), sum(r["used"] for r in fine)
-    unlinked = sorted(set(range(len(tiles))) - {m for r in fine if r["used"] for m in (r["i"], r["j"])})
-    warn = f"; tiles with no refined link (check their seams): {unlinked}" if unlinked else ""
+    groups = rg.link_groups(len(tiles), fine)
+    coarse_groups = rg.link_groups(len(tiles), results)
+    warn = ""
+    if len(coarse_groups) > 1:
+        warn = (f"\nWARNING: tiles split into {len(coarse_groups)} unconnected groups; they are placed relative to "
+                f"each other by stage position only and are probably misaligned: {coarse_groups[1:]}")
+    elif len(groups) > 1:
+        warn = f"\nNote: no full-resolution link to tiles {groups[1:]}; check their seams (coarse estimate used)."
     yield 1, 1, (f"registration saved: coarse {used}/{len(results)} links, refined {rused}/{len(fine)}, "
                  f"refinement moved tiles by up to {np.abs(off - off[0] - (coarse - coarse[0])).max():.0f} px{warn}"), None
 
@@ -313,8 +320,9 @@ def step_fuse(proj: Project, cancel, kind="preview"):
         paths = {m: str(cv.tile_paths(proj.tiles_dir, m, c)[1 if preview else 0]) for m in offsets}
         tasks += [dict(out=str(out), level0="0", c=ci, block=b, tiles=paths, offsets=offsets,
                        tile_shape=tile_shape, ramp=ramp) for b in blk]
-    yield from _relay(run_pool(fu.fuse_task, tasks, proj.workers if not preview else min(proj.workers, 6),
-                               cancel, unit="blocks"))
+    nw = proj.workers if preview else (proj.fuse_workers or proj.workers)
+    yield 0, 1, f"fusing with {nw} workers", None
+    yield from _relay(run_pool(fu.fuse_task, tasks, nw, cancel, unit="blocks"))
     voxel = (info["px_z_um"], info["px_xy_um"] * f, info["px_xy_um"] * f)
     factors = [(2, 2, 2)] * 4 if preview else [(1, 2, 2), (1, 2, 2), (2, 2, 2), (2, 2, 2)]
     names = [info["channel_names"][c] for c in chans]

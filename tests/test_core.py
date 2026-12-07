@@ -157,11 +157,16 @@ def test_registration_refine(tmp):
     check("refinement refuses a hopeless coarse estimate", not bad["ok"])
 
 
+def test_link_groups():
+    links = [dict(i=0, j=1, used=True), dict(i=2, j=3, used=True), dict(i=1, j=2, used=False)]
+    check("unconnected tile groups are detected", rg.link_groups(4, links) in ([[0, 1], [2, 3]], [[2, 3], [0, 1]]))
+
+
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="lsp_test_"))
     try:
         print("GPU:", gpu.gpu_info() or "none (CPU only)")
-        test_plane_gains(tmp); test_tv_parity(); test_destripe(); test_deconvolution(); test_export(tmp); test_export_name(tmp); test_registration_refine(tmp)
+        test_plane_gains(tmp); test_tv_parity(); test_destripe(); test_deconvolution(); test_export(tmp); test_export_name(tmp); test_registration_refine(tmp); test_link_groups()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     bad = [n for n, ok in results if not ok]

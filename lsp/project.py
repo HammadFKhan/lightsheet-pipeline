@@ -14,6 +14,7 @@ class Project:
     work: str
     ds: int = 4                      # xy downsample for registration / preview
     workers: int = 8
+    fuse_workers: int | None = None  # workers for full-resolution fusion (memory heavy); None = use `workers`
     z_start: int = 0                 # use a z-subset for quick tests
     z_stop: int | None = None
     channels: list[int] | None = None

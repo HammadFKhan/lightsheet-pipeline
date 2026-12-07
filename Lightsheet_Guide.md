@@ -75,7 +75,7 @@ during install), and disk space of about **1.5 to 2× the size of your `.czi`** 
    ```
 
    This creates a private environment (`.venv`), downloads about 2 GB of packages, and runs a built-in self-test of
-   the pipeline on synthetic data (under a minute). All checks should pass (`19/19` with a GPU, `17/17` without, because the two
+   the pipeline on synthetic data (under a minute). All checks should pass (`20/20` with a GPU, `18/18` without, because the two
    GPU-comparison checks are skipped).
 3. **Optional, NVIDIA GPU:** run `nvidia-smi` and look at *CUDA Version* in the top right. Then use
    `-Gpu cuda13` (CUDA 13.x) or `-Gpu cuda12` (CUDA 12.x):
@@ -184,7 +184,8 @@ registration saved: coarse 27/27 links, refined 27/27, refinement moved tiles by
 * A few rejected links out of ~30 is normal. If *most* are rejected, check the registration channel and the sample.
 * `refine` lines show how far the full-resolution pass moved each pair (full-resolution pixels). "Not enough matching
   detail" means that overlap is mostly empty; the coarse estimate is kept.
-* If the last line lists *tiles with no refined link*, check those seams by eye.
+* A **WARNING** about *unconnected groups* means part of the mosaic is placed by stage position only: do not use the result.
+* A note about tiles with no full-resolution link means: check those seams by eye.
 * Takes a few minutes.
 
 The picture below shows why this matters. It overlays the same overlap strip of two neighbouring tiles
@@ -445,7 +446,7 @@ convert/preprocess can recreate them).
 | Region test: "needs converted tiles first" | Run step B (Convert) first for the same Z range. |
 
 **Self-test:** `python tests/test_core.py` (or `.venv\Scripts\python tests\test_core.py`) checks all core algorithms on synthetic data in
-under a minute and should print `19/19 checks passed` (`17/17` without a GPU).
+under a minute and should print `20/20 checks passed` (`18/18` without a GPU).
 
 ---
 

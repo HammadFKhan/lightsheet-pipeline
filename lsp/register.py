@@ -170,6 +170,25 @@ def solve_refined(offsets, results):
     return offsets + D, results
 
 
+def link_groups(n, results):
+    """Groups of tiles joined by used links, largest first. More than one group means the groups are placed
+    relative to each other only by stage positions."""
+    parent = list(range(n))
+
+    def root(k):
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+    for r in results:
+        if r["used"]:
+            parent[root(r["i"])] = root(r["j"])
+    groups = {}
+    for k in range(n):
+        groups.setdefault(root(k), []).append(k)
+    return sorted(groups.values(), key=len, reverse=True)
+
+
 def solve_global(n, results, prior=0.01, reject_k=3.0, min_resid=2.0):
     """Weighted least squares for per-tile deltas; the worst link is dropped until the rest agree."""
     keep = [r for r in results if r["ok"]]

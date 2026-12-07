@@ -15,11 +15,12 @@ def main():
     ap.add_argument("--czi", required=True)
     ap.add_argument("--work", required=True)
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--fuse-workers", type=int, default=None, help="workers for full-resolution fusion (RAM heavy)")
     ap.add_argument("--z-start", type=int, default=0)
     ap.add_argument("--z-stop", type=int, default=None)
     ap.add_argument("--channels", type=int, nargs="*", default=None)
     a = ap.parse_args()
-    p = Project(a.czi, a.work, workers=a.workers, z_start=a.z_start, z_stop=a.z_stop, channels=a.channels)
+    p = Project(a.czi, a.work, workers=a.workers, fuse_workers=a.fuse_workers, z_start=a.z_start, z_stop=a.z_stop, channels=a.channels)
     steps = {"inspect": pl.step_inspect, "convert": pl.step_convert, "register": pl.step_register,
              "preview": lambda p, c: pl.step_fuse(p, c, "preview"),
              "full": lambda p, c: pl.step_fuse(p, c, "full")}

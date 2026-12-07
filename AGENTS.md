@@ -7,45 +7,62 @@ built (and why), constraints and open items.
 ## Goal
 End-to-end, GUI-driven pipeline that turns a very large (~200 GB) tiled ZEISS Lightsheet Z.1 `.czi` into a clean, stitched,
 zoomable 3-D volume that the user can view and save, without loading the file into RAM. Dual-sided illumination is already fused by
-the acquisition software, so sides are not fused again. Longer-term: analysis on the stitched volume (the user has not yet said
-which analysis they want).
+the acquisition software, so sides are not fused again. The end use is **electrode localization** (DiI probe tracks) with the
+`ibl-ephys-alignment-gui`; the lab currently stitches with Stitchy, and ours must be as good or better.
 
 ## Where we left off (keep this section current; update it at the end of each working session)
 Last updated 2026-12-02.
-- **Fixed 12-02, Export TIFF tab:** it could export the previous brain under a new name after a work folder switch. The source
-  list now follows the work folder and the file name comes from that folder's `info.json`. Checked by the self-tests (16/16, GPU)
-  and an offscreen widget run on synthetic data; not yet tried in the live GUI.
-- **Compared with Stitchy v1.15.1 on HFK004** (12-02; report in `D:\Ephys\WT\lightsheet\HFK004\pipeline_vs_stitchy\`). The lab
-  uses Stitchy for electrode localization. Two fixes made: destripe off by default (it carved dark bands beside DiI tracks), and a
-  full-resolution refinement step in Register. Raw-tile result (`HFK004\refined_raw_work`, full volume): held-out seam error
-  median 2.1 um vs Stitchy 4.7 um; tile interiors pixel-identical to Stitchy; Stitchy doubles structures at corner tile 0.
-  Self-tests 19/19 (GPU). Not done: GUI check of the new code, refinement on HFK001, a second brain, per-plane TIFF export
-  (not needed by the GUI itself; depends on the registration route).
-- **Electrode localization** will use `ibl-ephys-alignment-gui` (AIND fork, local clone next to this repo). A new agent will set
-  it up: start from `docs/ephys_alignment_handoff.md`. The GUI needs a registered `datapackage.json`, not just a stitched volume.
-- **Open, mislabeled files:** `HFK004\HFK004_full_pp_L1_*.tif` (11-25) were made from `HFK001_work\fused\full_pp.zarr` (see
-  `source` in the export JSON), so they are **HFK001 data**. HFK004 still needs a full-resolution fuse and a new export.
-- **Brain upside down in the viewer** (mounting): the user chose napari's display flip, no code change. Right-click the 2D/3D button
-  (bottom of the left panel) -> Orientation: vertical **up**, horizontal **left** (a 180 degree turn, no mirroring). Display only:
-  saved volumes and exports keep the original orientation. Read from napari's code; not confirmed in the GUI.
-- **Datasets in `D:\Ephys\WT\lightsheet\`** (file listing on 12-02):
-  - `HFK001`: the `.czi`. `HFK001_work` was no longer in this folder.
-  - `HFK003`: the `.czi` (11-20); no pipeline output seen there.
-  - `HFK004`: `.czi` and work files in the same folder. 18 tiles, 15 % overlap, 1117 planes per tile. Run on 11-25 with plane-gain,
-    flat-field and destripe; 27 of 27 registration links used; `preview` and `preview_pp` present, no full-resolution volume or
-    `tiles_pp` present.
-- **Not investigated:** a user screenshot showed a sharp vertical edge and smeared streaks in a stitched view (dataset not
-  identified).
+
+**Stitching vs Stitchy v1.15.1** (reports and images in `pipeline_vs_stitchy\` beside each dataset)
+| Brain | Our seam error, median / worst | Stitchy | Stitchy failure |
+|---|---|---|---|
+| HFK004 (18 tiles, 15 % overlap) | 2.1 / 9.5 um | 4.7 / 149.6 um | corner tiles 0 and 15 (~148, ~46 um) |
+| HFK005 (21 tiles, 25 % overlap) | 2.2 / 6.9 um | 6.8 / 484.6 um | **whole tile columns, ~148 and ~484 um; structures doubled** |
+
+Tile interiors are pixel-identical between the two (raw tiles, no preprocessing). Do not use the HFK005 Stitchy output
+(`E:\HFK005_DINP2_20261201`) for localization. The brightest red-channel objects lie at its worst seam (not confirmed to be probe
+tracks). Cause on Stitchy's side unknown. Open: tell the lab; check brains already localized on Stitchy output.
+
+**Datasets**
+- `D:\Ephys\PVrChR\lightsheet\HFK005` (the folder is also the work folder): `tiles\`, `fused\full.zarr` (raw, refined),
+  `exports\HFK005_DINP2_20261201_full_L1_Cam{1,2}.tif` (16-bit, 5.08 x 5.08 x 7.32 um; 5 planes per channel checked).
+- `D:\Ephys\WT\lightsheet\HFK004`: original work folder (11-25 run, preprocessed preview only) and `refined_raw_work\` (use this:
+  raw, refined, full volume; it borrows `..\tiles`). `HFK004_full_pp_L1_*.tif` (11-25) are **mislabeled HFK001 data**.
+  `brainregister\` and `brainregister_v2\` appeared on 12-02 from work outside this session (atlas registration; not examined).
+- `D:\Ephys\WT\lightsheet\HFK001`, `HFK003`: the `.czi` files. `HFK001_work` was no longer there; HFK003 not processed.
+- Disk on 12-02: D: ~41 GB free (not enough for another brain), E: ~1.5 TB free (SATA SSD).
+
+**Code changes**
+- Register: full-resolution refinement; search limit 256 px in y and x (was 160; HFK005 needed 190 and was silently rejected);
+  warning when tiles split into unconnected groups. Destripe off by default. Export tab follows the work folder.
+- Self-tests 20/20 (GPU). Not yet tried in the live GUI: the Export tab fix, destripe default, refinement and warning.
+- Not done: refinement on HFK001; per-plane TIFF export.
+
+**Other**
+- Electrode localization setup: `docs/ephys_alignment_handoff.md` (the alignment GUI needs a registered `datapackage.json`).
+- Brain upside down in the viewer (mounting): display flip only. Right-click the 2D/3D button -> Orientation: vertical **up**,
+  horizontal **left** (180 degree turn, no mirroring). Volumes and exports keep the original orientation.
+- Not investigated: a user screenshot showed a sharp vertical edge and smeared streaks (dataset not identified).
+
+## Processing a new brain (as done for HFK005)
+1. Check free disk first: tiles took 73-91 GB, the full volume 58-82 GB, a 16-bit L1 export ~14 GB. Check nothing is running.
+2. `python -m lsp.cli inspect|convert --czi FILE --work DIR` (convert: ~15 min, 16 workers, HFK005).
+3. `register`. Read the log: any "WARNING: tiles split into unconnected groups" means the result is unusable; also look for many
+   REJECTED links or pairs without refinement.
+4. `preview`, look at it, then `full`. Leave preprocessing off for localization (never destripe).
+5. Export from `full` (GUI Export tab, or `lsp.export.export_iter`); 16-bit keeps the DiI dynamic range.
+6. Against Stitchy: scripts in `D:\Ephys\PVrChR\lightsheet\HFK005\pipeline_vs_stitchy\` (`compare.py`, then `fair.py`, `crops.py`;
+   paths are hard-coded in the last two). **Always run the unbiased `fair.py` measurement**: `compare.py` alone searches around our
+   own placement and cannot see a large disagreement fairly.
 
 ## User and data context (as stated by the user)
 - Development workstation: Windows 11, Ryzen 9 9950X3D (16 cores), 125 GB RAM, RTX 5070 Ti 16 GB (CuPy `cuda13x`), NVMe SSD.
   The network inspects SSL, so `pip` needs `truststore` and command-line `git` needs `http.sslBackend=schannel`.
-- Data (not in this repo) is under `D:\Ephys\WT\lightsheet\` (moved from `D:\Ephys\Practice\lightsheet\`): one `.czi` at
-  `HFK001\HFK001_20261015_laser488_poswer70_exp40ms_dualsizefusion.czi`, work folder `HFK001_work` (`info.json` and `project.json`
-  there still record the old path). Overlap, pixel size and tile count are in the CZI metadata: read them with the Inspect step.
-- Tested dataset: 182 GB, 21 tiles of 1920 x 1200 px (3 columns x 7 rows), 2 channels (Cam1, Cam2), **1011 z-planes per tile**
-  (about 1040 in the stitched volume because tiles are offset in z; the README's "1041" is the stitched figure), 20 % overlap,
-  voxel 2.54 x 2.54 x 7.32 um, 5x/0.16, cleared mouse brain.
+- Data (not in this repo) is on `D:\Ephys\` (`WT\lightsheet\`, `PVrChR\lightsheet\`) and, for Stitchy output of HFK005, `E:\`.
+  Overlap, pixel size and tile count are in the CZI metadata: read them with the Inspect step.
+- First tested dataset (HFK001): 182 GB, 21 tiles of 1920 x 1200 px (3 columns x 7 rows), 2 channels (Cam1, Cam2), **1011
+  z-planes per tile** (about 1040 in the stitched volume because tiles are offset in z; the README's "1041" is the stitched
+  figure), 20 % overlap, voxel 2.54 x 2.54 x 7.32 um, 5x/0.16, cleared mouse brain.
 - The lab acquires on a **ZEISS Lightsheet 7** with **ZEN 3.1 (black edition)**, using the lab's managed preset **`rg5x`**
   (full procedure: `docs/Acquisition_Guide.md`). A `.czi` acquired that way is meant to work in the pipeline **out of the box**,
   with no conversion or manual settings. The README's "Lightsheet Z.1" wording predates this; same ZEISS `.czi` format.
@@ -94,19 +111,18 @@ build history below. Implemented in `lsp/`:
 | Resumability | Convert writes a done-marker holding the z range and downsample; fused outputs write `.zattrs` last | A subset or interrupted run is never mistaken for a finished one |
 | Parallelism | `ProcessPoolExecutor`; steps are generators; workers report planes through progress files | Live ETA and cancel that terminates workers at once |
 | Registration | Own translation-only solver: coarse 3-D phase correlation, then full-resolution patch refinement, weighted least squares | The first plan proposed `multiview-stitcher`; the built code does not use it |
-| Outlier links | Drop the single worst-fitting link, re-solve, repeat until consistent (the `solve_global` docstring still says "one round") | One bad link must not drag its neighbours |
+| Outlier links | Drop the single worst-fitting link, re-solve, repeat until consistent | One bad link must not drag its neighbours |
 | Fusion | Linear feathering, block by block, then a mean-pooled pyramid (OME-NGFF 0.4) | Bounded memory |
-| Preprocess order | plane-gain -> flat-field -> destripe -> deconvolution | Fix brightness before the spatial filters |
+| Preprocess order | plane-gain -> flat-field -> destripe (off by default) -> deconvolution | Fix brightness before the spatial filters; destripe damages DiI tracks |
 | GPU | Deconvolution and TV only, with CPU fallback | Measured ~130 vs 4.2 Mvox/s for deconvolution and ~37 Mvox/s for TV; convert and fuse are disk/codec bound |
 | Deconvolution | FFT-based Richardson-Lucy, approximate Gaussian PSF, off by default | Blur is about one voxel at 5x/0.16, so expected gain is small |
 | Denoising | TV (Chambolle), strength in units of tissue noise sigma, export/display only | See below |
 | Export | BigTIFF per channel + settings JSON, written as `.partial` then renamed | Single file over 4 GB; a cancelled export leaves nothing half-written |
 
 ### What the data showed
-- **Registration** (latest full run, preprocessed tiles): 30 of 32 neighbour links used, median *q* about 0.99. Both rejected links
+- **Registration** (HFK001, coarse pass only, preprocessed tiles): 30 of 32 neighbour links used, median *q* about 0.99. Both rejected links
   touch tile 18, which therefore sits at its stage position. The largest accepted pairwise correction was about 127 px (~320 um) in x,
-  against a search limit of 160 px (`max_shift=(40, 40, 40)` in low-res units). On a new dataset, many rejected links may mean the
-  limit is too tight.
+  against a search limit of 160 px (now `max_shift=(40, 64, 64)` in low-res units, 256 px in y and x; HFK005 needed 190 px).
 - **Noise** is isotropic and brightness dependent: about 5 counts in dark background, 15-29 in tissue; camera floor about 205.
 - **Dark coronal bands** were z-plane illumination dips that vary across a tile, so **one gain per plane overshot**. The fix is a
   smooth per-plane gain map (4 x 6 blocks, 61-plane running median reference). A 75th-percentile reference biased gains upward. The
@@ -132,8 +148,8 @@ build history below. Implemented in `lsp/`:
 - `tests/test_core.py` passed 14/14 with a GPU (12 checks without) when the pipeline was moved into this repo.
 - The existing `tiles_pp/` and `full_pp.zarr` in `HFK001_work` **predate plane-gain correction** (no `gains_*.npy`). To apply it, re-run
   Preprocess -> Register -> Fuse.
-- Not done: a full-dataset run with the final code, a GUI re-check on the full dataset after the last edits, and an install test on a
-  clean machine. No license file yet.
+- Full runs with the refinement: HFK004 and HFK005 (raw tiles), driven from scripts or the CLI, not the live GUI.
+- Not done: an install test on a clean machine. No license file yet.
 
 ## Acquisition workflow (as stated by the user; details in `docs/Acquisition_Guide.md`)
 Written iteratively with the user from a facility training session, then committed to `main`.
@@ -169,14 +185,15 @@ These came up in design discussions; check the code before assuming any exist.
 - Support for multiple time points and other tile numbering schemes.
 
 ## Open questions for the user
-1. Which analysis is the end goal (viewing only, cell counts, vasculature, atlas mapping, morphology)?
-2. Is the full-resolution fused volume needed, or an overview plus full-resolution ROIs? (Drives disk use and run time.)
+1. Does the lab already have a route from a stitched volume to the alignment GUI (atlas registration, track picking)?
+2. Is the full-resolution fused volume needed long term, and may old tiles be deleted to free D:?
 3. Acquisition guide, step 6: the user will supply a photo of a good (and bad) calibration band.
 
 ## Rules for working in this repo
 - Treat the original `.czi` as read-only. Cleaning steps write a second copy of the tiles.
 - Never load a whole volume into RAM; read chunks/planes, keep steps resumable and cancellable (see the generator pattern in `pipeline.py`).
-- Register on the low-resolution copy, apply to full resolution.
+- Register coarse on the low-resolution copy, then refine on full resolution.
+- Never trust a stitch from its log alone: check warnings, and for localization look at the seams near the signal of interest.
 - Record parameters in the work folder (`project.json`, `registration.json`, export JSONs) so runs stay reproducible.
 - Test on synthetic data (`tests/test_core.py`) or a z-subset (`Project.z_start/z_stop`) before running on the full file.
 - Guides are for non-programmers: numbered steps, pictures, plain language. The repo is **public**: crop out credentials,
